@@ -233,6 +233,61 @@ export const downloadUrl = (url: string, filename: string) => {
   URL.revokeObjectURL(url);
 };
 
+const canShareFiles = () =>
+  // eslint-disable-next-line tscompat/tscompat
+  typeof navigator !== 'undefined' && typeof navigator.canShare === 'function' && typeof navigator.share === 'function';
+
+// The share-sheet download is for iPhone/iPad only — iOS is the one
+// platform whose browsers cannot save an <a download> to the camera
+// roll. Everywhere else (macOS, Android, desktop) the native download
+// is the better path, and their share sheets just get in the way.
+export const isIOSDevice = () => {
+  if (typeof navigator === 'undefined') {
+    return false;
+  }
+
+  // iPadOS 13+ reports as desktop Safari ("Macintosh") — no Mac has a
+  // touchscreen, so multi-touch + Mac is an iPad (the detection MDN
+  // recommends; every iOS browser is WebKit underneath)
+  return (
+    /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.userAgent))
+  );
+};
+
+export const shareFiles = async (urls: string[], filenames: string[]): Promise<boolean> => {
+  if (!canShareFiles()) {
+    return false;
+  }
+
+  try {
+    const files: File[] = [];
+    for (const [index, url] of urls.entries()) {
+      const response = await fetch(url);
+      if (!response.ok) {
+        return false;
+      }
+      const blob = await response.blob();
+      files.push(new File([blob], filenames[index], { type: blob.type || 'application/octet-stream' }));
+    }
+
+    // Sharing files together with text or a URL makes iOS Safari drop the
+    // "Save Image" option from the share sheet — share the files alone.
+    // eslint-disable-next-line tscompat/tscompat
+    if (!navigator.canShare({ files })) {
+      return false;
+    }
+
+    // eslint-disable-next-line tscompat/tscompat
+    await navigator.share({ files });
+    return true;
+  } catch (error) {
+    // A dismissed share sheet is a completed share; anything else (e.g. the
+    // user-gesture window expiring while fetching a large file) falls back
+    // to a regular download.
+    return error instanceof DOMException && error.name === 'AbortError';
+  }
+};
+
 export const downloadUrlPost = (url: string, assetIds: string[], archiveName: string) => {
   const form = document.createElement('form');
   form.method = 'post';

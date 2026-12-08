@@ -28,7 +28,7 @@ import { Route } from '#lib/route.ts';
 import { showDeleteModal } from '#lib/stores/preferences.store.ts';
 import { SlideshowState, slideshowStore } from '#lib/stores/slideshow.store.ts';
 import type { LatLng } from '#lib/types.ts';
-import { downloadUrl, getAssetMediaUrl, getSharedLink } from '#lib/utils.ts';
+import { downloadUrl, getAssetMediaUrl, getSharedLink, isIOSDevice, shareFiles } from '#lib/utils.ts';
 import { delay, getOwnedAssetsWithWarning } from '#lib/utils/asset-utils.ts';
 import { handleError } from '#lib/utils/handle-error.ts';
 import { getFormatter } from '#lib/utils/i18n.ts';
@@ -600,6 +600,20 @@ export const handleDownloadAsset = async (asset: AssetResponseDto, { edited }: {
         id: asset.livePhotoVideoId,
         cacheKey: motionAsset.thumbhash,
       });
+    }
+  }
+
+  // iOS is the one platform whose browsers cannot save an <a download>
+  // to the camera roll — route single-asset downloads through the
+  // native share sheet there ("Save Image" straight to Photos). macOS,
+  // Android and desktop keep the regular download below, as do any
+  // unsupported browsers or failures.
+  if (assets.length === 1 && isIOSDevice()) {
+    const { filename, id, cacheKey } = assets[0];
+    const url = getAssetMediaUrl({ id, size: 'original', edited, cacheKey });
+    toastManager.primary($t('downloading_asset_filename', { values: { filename } }));
+    if (await shareFiles([url], [filename])) {
+      return;
     }
   }
 
